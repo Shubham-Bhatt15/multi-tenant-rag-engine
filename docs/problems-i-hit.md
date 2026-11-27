@@ -1,0 +1,1 @@
+Port conflict: native Windows Postgres on 5432 silently intercepted my connection, so migrations failed with "database does not exist". Diagnosed with Get-NetTCPConnection -LocalPort 5432, fixed by mapping Docker to 5433.

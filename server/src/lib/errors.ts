@@ -6,3 +6,6 @@ export class HttpError extends Error {
 export const unauthorized = (m = "Unauthorized") => new HttpError(401, m, "UNAUTHORIZED");
 export const forbidden = (m = "Forbidden") => new HttpError(403, m, "FORBIDDEN");
 export const conflict = (m: string) => new HttpError(409, m, "CONFLICT");
+
+export const notFound = (m = "Not found") => new HttpError(404, m, "NOT_FOUND");
+export const unsupportedMedia = (m: string) => new HttpError(415, m, "UNSUPPORTED_MEDIA");

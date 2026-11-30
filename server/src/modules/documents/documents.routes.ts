@@ -5,8 +5,13 @@ import { requireRole } from "../../middleware/requireRole.js";
 import { unsupportedMedia } from "../../lib/errors.js";
 import { uploadBodySchema, listQuerySchema, idParamSchema } from "./documents.schemas.js";
 import * as docs from "./documents.service.js";
+import { rateLimit } from "../../middleware/rateLimit.js"
+import { env } from "../../config/env.js";
+import { idempotency } from "../../middleware/idempotency.js";
 
 const ALLOWED = new Set(["text/plain", "text/markdown", "application/pdf"]);
+
+const apiLimiter = rateLimit({ name: "api",limit: env.RATE_LIMIT_API_MAX, windowSec:60});
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -18,9 +23,10 @@ const upload = multer({
 });
 
 export const documentsRouter = Router();
-documentsRouter.use(authenticate);
 
-documentsRouter.post("/", requireRole("editor"), upload.single("file"), async (req, res, next) => {
+documentsRouter.use(authenticate,apiLimiter);
+
+documentsRouter.post("/", requireRole("editor"), upload.single("file"),idempotency(), async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ error: "NO_FILE", message: "Attach a file in field 'file'" });
     const body = uploadBodySchema.parse(req.body);

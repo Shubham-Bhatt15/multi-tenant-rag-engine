@@ -6,6 +6,8 @@ const schema = z.object({
   REDIS_URL: z.string().url(),
   JWT_SECRET: z.string().min(16),
   JWT_EXPIRES_IN: z.string().default("1h"),
+  RATE_LIMIT_AUTH_MAX: z.coerce.number().default(10),
+  RATE_LIMIT_API_MAX: z.coerce.number().default(100),
 });
 
 export const env = schema.parse(process.env);

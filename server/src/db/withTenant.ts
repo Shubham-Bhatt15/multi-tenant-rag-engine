@@ -1,7 +1,7 @@
 import { pool } from "./pool.js";
 import type { PoolClient } from "pg";
 
-export async function withTenant<T>(orgId: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
+export async function   withTenant<T>(orgId: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");

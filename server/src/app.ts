@@ -7,6 +7,10 @@ import { requireRole } from "./middleware/requireRole.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { usersRouter } from "./modules/users/users.routes.js";
 import { documentsRouter } from "./modules/documents/documents.routes.js";
+import { rateLimit } from "./middleware/rateLimit.js";
+import { env } from "./config/env.js";
+
+import { auditRouter } from "./modules/audit/audit.routes.js";
 
 
 export const app = express();
@@ -15,8 +19,7 @@ app.use(cors());
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
-app.use("/auth", authRouter);
-
+app.use("/auth",rateLimit({ name: "auth", limit: env.RATE_LIMIT_AUTH_MAX, windowSec:60, key:(req)=> req.ip ?? "unknown"}) ,authRouter);
 // Temporary routes to prove RBAC works
 app.get("/me", authenticate, (req, res) => res.json(req.user));
 app.get("/admin-only", authenticate, requireRole("admin"), (_req, res) => res.json({ secret: true }));
@@ -24,4 +27,9 @@ app.get("/admin-only", authenticate, requireRole("admin"), (_req, res) => res.js
 app.use("/users", usersRouter);
 app.use("/documents", documentsRouter);
 
+app.use("/audit-logs", auditRouter);
+
+
 app.use(errorHandler); // must be last
+
+

@@ -17,12 +17,11 @@ export const app = express();
 app.use(helmet());
 app.use(cors());
 app.use(express.json({ limit: "1mb" }));
+app.use(cors({ origin: env.CORS_ORIGIN }));
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 app.use("/auth",rateLimit({ name: "auth", limit: env.RATE_LIMIT_AUTH_MAX, windowSec:60, key:(req)=> req.ip ?? "unknown"}) ,authRouter);
-// Temporary routes to prove RBAC works
-app.get("/me", authenticate, (req, res) => res.json(req.user));
-app.get("/admin-only", authenticate, requireRole("admin"), (_req, res) => res.json({ secret: true }));
+
 
 app.use("/users", usersRouter);
 app.use("/documents", documentsRouter);

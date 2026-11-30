@@ -1,0 +1,46 @@
+# Benchmarks
+
+## Phase 1 baseline (auth, RBAC, RLS, rate limiting)
+
+**Date:** 30 Nov 2026
+**Tool:** autocannon v9, 20 connections, 15 s per endpoint
+**Machine:** [CPU model, cores], [RAM], Windows [version]
+**Setup:** Node [version] (`node -v`), Express API, PostgreSQL 16 + pgvector and Redis 7 in Docker on the same machine as the API and load generator. pg pool size 10 (default).
+**Config:** `RATE_LIMIT_API_MAX=1000000` so the limiter counts requests without blocking them. Dev server (`tsx`), not a production build.
+**Data:** one org, 50 seeded documents.
+
+| Endpoint | req/s (avg) | p50 | p97.5 | p99 | non-2xx |
+|---|---|---|---|---|---|
+| GET /health | 14,126 | 1 ms | 3 ms | 4 ms | 0 |
+| GET /documents?limit=20 (JWT + rate limit + RLS tx) | 710 | 25 ms | 58 ms | 70 ms | 0 |
+| GET /audit-logs?limit=20 (JWT + rate limit + RLS tx) | 719 | 24 ms | 55 ms | 73 ms | 0 |
+
+## Reading the numbers
+
+`/health` does no work, so it approximates the Express ceiling. The two DB-backed endpoints are about 20x slower and within 1% of each other, which suggests fixed per-request overhead dominates, not the query. Each request pays for:
+
+1. JWT verification
+2. One Redis round trip (`MULTI INCR/EXPIRE`) for the rate limiter
+3. `withTenant`: `BEGIN`, `set_config`, the query, `COMMIT` (four Postgres round trips) plus pool acquisition
+
+## Optimization hypotheses (to test later, one at a time)
+
+| Hypothesis | Change | Result |
+|---|---|---|
+| Pool is the bottleneck (20 connections, pool of 10) | `max: 20` | not yet measured |
+| Too many round trips | merge `BEGIN` + `set_config`; fewer statements per tx | not yet measured |
+| Read endpoints don't need write transactions | `BEGIN READ ONLY` | not yet measured |
+| Rate limiter cost | run with limiter disabled and compare | not yet measured |
+
+## Lessons
+
+- The first run measured 33k `429` responses, because `tsx watch` does not reload `.env`. Always check the non-2xx count before trusting a benchmark.
+- Run each benchmark twice and record the second run (warm pool).
+
+## How to reproduce
+
+```bash
+docker compose up -d
+cd server && npm run dev        # with raised RATE_LIMIT_* in .env
+cd ../eval && npm i && node bench-phase1.mjs
+```

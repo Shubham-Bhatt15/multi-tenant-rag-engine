@@ -5,10 +5,10 @@ import { withTenant } from "../../db/withTenant.js";
 import { forbidden, notFound } from "../../lib/errors.js";
 import { hasRole, type Role } from "../../lib/roles.js";
 import { auditLog } from "../audit/audit.service.js";
+import type { AuthUser } from "../../lib/types.js";
 
-export interface AuthUser { id: string; orgId: string; role: Role }
 
-const STORAGE_ROOT = path.resolve("storage");
+const STORAGE_ROOT = path.resolve(process.env.STORAGE_DIR??"storage");
 const COLUMNS = "id, title, filename, mime_type, min_role, status, content_hash, created_at";
 
 export async function createDocument(

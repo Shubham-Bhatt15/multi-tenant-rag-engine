@@ -126,19 +126,42 @@ A log of real bugs and design problems from building the Multi-Tenant Permission
 
 ---
 
-## What this phase demonstrates
 
-| Area | Evidence |
-|---|---|
-| Multi-tenancy | `org_id` on every row, composite FK, Postgres RLS with a non-superuser app role |
-| Defense in depth | Service-level `WHERE org_id` plus database RLS; tests show each layer catching what the other would miss |
-| Fail-closed design | Unset tenant context returns zero rows; `NULLIF` handles the empty-string edge case |
-| Auditability | Append-only audit log, enforced by privileges and triggers, written in the same transaction as the change |
-| Test quality | Sanity test proves data exists; each isolation test verified to fail when the control is removed |
-| Debugging | Port conflict, silent no-op migration, env loading across runtimes, infrastructure-vs-app failures |
+### 17. Single quotes broke the rate limiter key
+- **Symptom:** none visible; every client shared one counter.
+- **Root cause:** `'rl:${...}'` is a literal string, not a template.
+- **Fix:** backticks. A "counts each key separately" test catches it.
+- **Lesson:** valid code can be wrong, so test behavior.
 
-## Interview one-liners
+### 18. Rate limiter failed open and hid a Redis outage
+- **Symptom:** 4th request returned 200; `Command timed out` in logs.
+- **Root cause:** Docker Desktop stopped; limiter intentionally fails open.
+- **Lesson:** fail-open protects availability but masks failures. Check infrastructure first.
 
-- "Our migration tracker said applied, but the schema hadn't changed, because the marker comments were missing. I now verify schema after every migration and test from an empty database."
-- "I proved my RLS tests were real by disabling RLS and watching them fail, and that exposed one test that was passing for the wrong reason."
-- "Session-level settings leak across pooled connections, so tenant context is set transaction-locally with `set_config(..., true)`, and policies treat an empty value as NULL so they fail closed."
+### 19. `(m: "x")` vs `(m = "x")`
+- **Root cause:** colon is a type (literal type, required); equals is a default.
+- **Lesson:** the error appeared in the caller, not the definition. Follow relatedInformation.
+
+### 20. Missing import broke every test suite
+- **Root cause:** `env` used but not imported in `documents.routes.ts`; `app.ts` loads it, so all suites failed.
+- **Lesson:** read the first failure, not the total.
+
+### 21. 200 with an empty body
+- **Root cause:** `listAuditLogs` forgot to `return`; `res.json(undefined)` still sends 200.
+- **Lesson:** assert on the body; declare return types.
+
+### 22. Idempotency middleware not wired into the route
+- **Symptom:** same key, two different document ids.
+- **Lesson:** behavior tests catch what the compiler cannot.
+
+### 23. Save the response before sending it
+- **Design:** persisting in `res.on("finish")` lets a fast retry see `in_progress`.
+- **Fix:** wrap `res.json`, persist, then send.
+
+### 24. Test uploads flooded git
+- **Symptom:** 361 changed files.
+- **Root cause:** every test run writes real files to `server/storage`; some were committed on Day 3.
+- **Fix:** ignore the folder, `git rm -r --cached`, and use a separate test storage dir.
+
+Benchmarked 429s: the first run measured 33k error responses, because tsx watch doesn't reload .env. Always check the non-2xx count.
+Module resolution: a script in eval/ couldn't import a package installed in server/, so eval/ got its own package.json.

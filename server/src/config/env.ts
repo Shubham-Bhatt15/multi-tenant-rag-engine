@@ -8,6 +8,7 @@ const schema = z.object({
   JWT_EXPIRES_IN: z.string().default("1h"),
   RATE_LIMIT_AUTH_MAX: z.coerce.number().default(10),
   RATE_LIMIT_API_MAX: z.coerce.number().default(100),
+  CORS_ORIGIN: z.string().default("http://localhost:5173"),
 });
 
 export const env = schema.parse(process.env);

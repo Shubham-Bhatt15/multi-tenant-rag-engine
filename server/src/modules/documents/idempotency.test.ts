@@ -103,6 +103,7 @@ describe("idempotency keys", () => {
     await upload(editorA, "k".repeat(300)).expect(400);
   });
 
+  
   it("works normally with no key", async () => {
     await request(app).post("/documents").set(bearer(editorA))
       .attach("file", Buffer.from("no key"), { filename: "a.txt", contentType: "text/plain" })

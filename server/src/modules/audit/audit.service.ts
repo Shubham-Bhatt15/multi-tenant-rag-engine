@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 
 import { withTenant } from "../../db/withTenant.js";
-import type { AuthUser } from "../documents/documents.service.js";
+import type { AuthUser } from "../../lib/types.js";
 
 
 export interface AuditEntry {

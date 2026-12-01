@@ -22,6 +22,9 @@ app.use(cors({ origin: env.CORS_ORIGIN }));
 app.get("/health", (_req, res) => res.json({ ok: true }));
 app.use("/auth",rateLimit({ name: "auth", limit: env.RATE_LIMIT_AUTH_MAX, windowSec:60, key:(req)=> req.ip ?? "unknown"}) ,authRouter);
 
+// test-only
+app.get("/me", authenticate, (req, res) => res.json(req.user));
+app.get("/admin-only", authenticate, requireRole("admin"), (_req, res) => res.json({ secret: true }));
 
 app.use("/users", usersRouter);
 app.use("/documents", documentsRouter);

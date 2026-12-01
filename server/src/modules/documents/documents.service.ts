@@ -5,6 +5,7 @@ import { withTenant } from "../../db/withTenant.js";
 import { forbidden, notFound } from "../../lib/errors.js";
 import { hasRole, type Role } from "../../lib/roles.js";
 import { auditLog } from "../audit/audit.service.js";
+import { enqueueIngestion } from "../../queue/ingestion.queue.js";
 import type { AuthUser } from "../../lib/types.js";
 
 
@@ -25,7 +26,7 @@ export async function createDocument(
   const dir = path.join(STORAGE_ROOT, user.orgId);
   const storagePath = path.join(dir, id);          // named by UUID: the user's filename is never used in a path
 
-  return withTenant(user.orgId, async (c) => {
+  const { doc, jobRowId } = await withTenant(user.orgId, async (c) => {
     const { rows } = await c.query(
       `INSERT INTO documents
          (id, org_id, uploaded_by, title, filename, mime_type, content_hash, min_role, storage_path)
@@ -36,13 +37,27 @@ export async function createDocument(
     );
     await mkdir(dir, { recursive: true });
     await writeFile(storagePath, file.buffer);      // if this throws, the DB insert rolls back
+
+    const job = await c.query(
+      "INSERT INTO ingestion_jobs (org_id, document_id) VALUES ($1, $2) RETURNING id",
+      [user.orgId, id]
+    );
     await auditLog(c, {
       orgId: user.orgId, actorId: user.id, action: "document.upload",
       resourceType: "document", resourceId: id,
       metadata: { filename: file.originalname, bytes: file.size, minRole: input.minRole }, ip,
     });
-    return rows[0];
+    return { doc: rows[0], jobRowId: job.rows[0].id as string };
   });
+
+  // Enqueue only AFTER the commit, so the worker can never see a document that doesn't exist yet.
+  try {
+    await enqueueIngestion({ documentId: id, orgId: user.orgId, jobRowId });
+  } catch (err) {
+    // Dual-write gap: committed but not queued. Stays 'pending'; Day 7's reconciler fixes it.
+    console.error("enqueue failed, document left pending", err);
+  }
+  return { ...doc, ingestion_job_id: jobRowId };
 }
 
 export async function listDocuments(user: AuthUser, limit: number, offset: number) {

@@ -10,7 +10,7 @@ import type { AuthUser } from "../../lib/types.js";
 
 
 const STORAGE_ROOT = path.resolve(process.env.STORAGE_DIR??"storage");
-const COLUMNS = "id, title, filename, mime_type, min_role, status, content_hash, created_at";
+const COLUMNS = "id, title, filename, mime_type, min_role, status, error, content_hash, created_at";
 
 export async function createDocument(
   user: AuthUser,

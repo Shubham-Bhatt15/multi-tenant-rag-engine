@@ -165,3 +165,5 @@ A log of real bugs and design problems from building the Multi-Tenant Permission
 
 Benchmarked 429s: the first run measured 33k error responses, because tsx watch doesn't reload .env. Always check the non-2xx count.
 Module resolution: a script in eval/ couldn't import a package installed in server/, so eval/ got its own package.json.
+
+Swallowed errors show up as timeouts. Read stderr before the assertion. A missing quote and a missing return in a handler caused the failures, and the type system can't see SQL strings

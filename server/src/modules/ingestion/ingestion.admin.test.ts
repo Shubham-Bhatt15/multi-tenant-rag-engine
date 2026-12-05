@@ -112,16 +112,21 @@ describe("ingestion status + DLQ", () => {
     expect(audit.rows[0].n).toBe(1);
   });
 
-  it("concurrent retries: exactly one 202", async () => {
-    const { dlqId } = await seedFailedDoc(A.orgId, subOf(A.adminToken));
-    const url = `/admin/ingestion-dlq/${dlqId}/retry`;
-    const rs = await Promise.all([
-      request(app).post(url).set(auth(A.adminToken)),
-      request(app).post(url).set(auth(A.adminToken)),
-    ]);
-    expect(rs.map((r) => r.status).sort()).toEqual([202, 409]);
-  });
-
+    it("concurrent retries: exactly one 202", async () => {
+      const { dlqId } = await seedFailedDoc(A.orgId, subOf(A.adminToken));
+      const url = `/admin/ingestion-dlq/${dlqId}/retry`;
+      const server = app.listen(0);
+      try {
+        const rs = await Promise.all(
+          Array.from({ length: 10 }, () => request(server).post(url).set(auth(A.adminToken))),
+        );
+        const statuses = rs.map((r) => r.status);
+        expect(statuses.filter((s) => s === 202)).toHaveLength(1);
+        expect(statuses.filter((s) => s === 409)).toHaveLength(9);
+      } finally {
+        server.close();
+      }
+    });
   it("retry replaces the existing job (old.remove() works)", async () => {
     const up = await request(app).post("/documents").set(auth(A.adminToken))
       .attach("file", Buffer.from("retry me"), "r.txt");

@@ -20,7 +20,7 @@ export async function handleJobFailure(job: Job<IngestionJobData> | undefined, e
                 [jobRowId,message]
             );
             await c.query(
-                "UPDATE documents SET status= 'pending',last_error=$2, updated_at=now() WHERE id=$1 AND status <> 'ready'",
+                "UPDATE documents SET status= 'pending', error=$2, updated_at=now() WHERE id=$1 AND status <> 'ready'",
                 [documentId, message]
             );
              return;
@@ -37,7 +37,7 @@ export async function handleJobFailure(job: Job<IngestionJobData> | undefined, e
         await c.query(
             `INSERT INTO ingestion_dlq (org_id, document_id, job_id, payload, error, attempts)
              SELECT $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5, $6
-             WHERE NOT EXISTS (SELECT 1 FROM ingestion_dlq WHERE job_id = $3::uuid)`,
+             WHERE NOT EXISTS (SELECT 1 FROM ingestion_dlq WHERE job_id = $3::uuid AND retried_at IS NULL)`,
               [orgId, documentId, jobRowId, JSON.stringify(job.data), message, job.attemptsMade]
         );
         await auditLog(c,{
@@ -47,3 +47,4 @@ export async function handleJobFailure(job: Job<IngestionJobData> | undefined, e
         });
     });
 }
+        

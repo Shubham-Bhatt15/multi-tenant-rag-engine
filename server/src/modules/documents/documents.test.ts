@@ -97,7 +97,7 @@ describe("Row-Level Security (the database itself enforces isolation)", () => {
     withTenant(B.orgId, (c) =>
       c.query(
         `INSERT INTO documents (org_id, uploaded_by, title, filename, mime_type, content_hash)
-         VALUES ($1, $2, 'x', 'x', 'text/plain', repeat('a', 64))`,
+         VALUES ($1, $2, 'x', 'x', 'text/plain', repeat('a', 64))`, 
         [A.orgId, realUser]
       )
     )

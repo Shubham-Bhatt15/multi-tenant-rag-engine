@@ -27,3 +27,14 @@ export const ingestionQueue = new Queue<IngestionJobData>(env.INGEST_QUEUE,{
 
 export const enqueueIngestion = (data: IngestionJobData)  =>
     ingestionQueue.add("ingest",data, {jobId : data.documentId });
+
+// at the bottom of the file
+export async function requeueDocument(data: IngestionJobData): Promise<void> {
+  const old = await ingestionQueue.getJob(data.documentId);
+  if (old) {
+    // Without this, add() with an existing jobId is silently ignored.
+    // remove() throws if a worker holds the job; a DLQ job is failed, so it's safe.
+    await old.remove();
+  }
+  await enqueueIngestion(data); // ADAPT: your existing function name
+}

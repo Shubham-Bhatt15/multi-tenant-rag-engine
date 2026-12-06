@@ -13,10 +13,6 @@ const BASE = process.env.API_URL ?? "http://localhost:3000";
 const TARGET_BYTES = 5000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const pct = (arr, p) => {
-  const s = [...arr].sort((a, b) => a - b);
-  return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
-};
 
 // ---- synthetic text -------------------------------------------------------
 const WORDS = ("alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa " +
@@ -38,7 +34,7 @@ function variantOf(base, tag) {
   return base.slice(0, TARGET_BYTES - 300) + ` Variant ${tag} ` + uniqueText(`tail-${tag}`).slice(0, 280);
 }
 
-// ---- http helpers ----------------------------------------------------------
+// ---- http helper -----------------------------------------------------------
 async function http(path, { method = "GET", token, json, form } = {}) {
   for (let attempt = 0; attempt < 8; attempt++) {
     let res;
@@ -63,63 +59,89 @@ async function http(path, { method = "GET", token, json, form } = {}) {
   return { status: 0, body: {} };
 }
 
-// ---- run ---------------------------------------------------------------
+// ---- register a throwaway org ----------------------------------------------
 const suffix = randomUUID().slice(0, 8);
 const reg = await http("/auth/register-org", {
   method: "POST",
   json: { orgName: `bench-${suffix}`, email: `bench-${suffix}@test.dev`, password: "Passw0rd!123" },
 });
+if (reg.status === 0) {
+  console.error(`Cannot reach ${BASE}. Is the API running?`);
+  process.exit(1);
+}
 if (reg.status >= 300 || !reg.body.token) {
-  console.error("register-org failed:", reg.status, reg.body, "\nFix the field names at the top of the script.");
+  console.error("register-org failed:", reg.status, reg.body, "\nCheck the field names at the top of the script.");
   process.exit(1);
 }
 const { token, orgId } = reg.body;
 
-// build the corpus
+// ---- build the corpus -------------------------------------------------------
 const texts = [];
 for (let i = 0; i < N; i++) {
   const isDup = texts.length > 0 && rnd() < DUP;
   texts.push(isDup ? variantOf(texts[Math.floor(rnd() * texts.length)], i) : uniqueText(`u${i}`));
 }
 
-// upload (sequential, so rate limits and idempotency behave like a real client)
+// ---- upload (sequential, like a real client) ---------------------------------
 const start = Date.now();
-const docs = [];
+const ids = [];
 for (let i = 0; i < N; i++) {
   const form = new FormData();
   form.append("file", new Blob([texts[i]], { type: "text/plain" }), `bench-${i}.txt`);
   form.append("title", `bench ${i}`);
-  const t0 = Date.now();
   const r = await http("/documents", { method: "POST", token, form });
   if (r.status >= 300) { console.error("upload failed", i, r.status, r.body); process.exit(1); }
-  docs.push({ id: r.body.id, t0, done: null, status: "pending" });
+  ids.push(r.body.id);
 }
 const uploadedAt = Date.now();
 
-// wait until every document is ready or failed
+// ---- wait for completion with LIGHT polling -----------------------------------
+// One list request per second. The old per-document polling (up to N requests every
+// 300 ms) competed with the worker and inflated the measured time by ~25 s.
+const idSet = new Set(ids);
+const states = new Map(); // id -> status
+let mode = "list";
 const deadline = Date.now() + 10 * 60 * 1000;
-while (docs.some((d) => d.done === null) && Date.now() < deadline) {
-  await Promise.all(docs.filter((d) => d.done === null).map(async (d) => {
-    const r = await http(`/documents/${d.id}/ingestion`, { token });
-    if (r.status === 200 && (r.body.status === "ready" || r.body.status === "failed")) {
-      d.done = Date.now(); d.status = r.body.status;
+
+async function pollOnce() {
+  if (mode === "list") {
+    const r = await http(`/documents?limit=${Math.min(N, 100)}`, { token });
+    const rows = Array.isArray(r.body) ? r.body : (r.body.items ?? r.body.documents ?? null);
+    if (r.status === 200 && rows) {
+      for (const d of rows) if (idSet.has(d.id)) states.set(d.id, d.status);
+      return;
     }
-  }));
-  await sleep(300);
+    console.warn(`GET /documents did not return a usable list (status ${r.status}); falling back to per-document polling every 2 s`);
+    mode = "single";
+  }
+  for (const id of ids) {
+    const s = states.get(id);
+    if (s === "ready" || s === "failed") continue;
+    const r = await http(`/documents/${id}/ingestion`, { token });
+    if (r.status === 200) states.set(id, r.body.status);
+  }
+}
+
+const isDone = () => ids.every((id) => ["ready", "failed"].includes(states.get(id)));
+while (!isDone() && Date.now() < deadline) {
+  await pollOnce();
+  if (isDone()) break;
+  await sleep(mode === "list" ? 1000 : 2000);
 }
 const end = Date.now();
 
 // ---- report ---------------------------------------------------------------
-const finished = docs.filter((d) => d.done !== null);
-const lat = finished.map((d) => d.done - d.t0);
-const totalSec = (end - start) / 1000;
+const count = (s) => ids.filter((id) => states.get(id) === s).length;
+const ready = count("ready");
+const failed = count("failed");
+const timedOut = N - ready - failed;
+const clientSec = (end - start) / 1000;
+
 console.log("\n=== Ingestion benchmark ===");
 console.log(`docs: ${N}  dup ratio: ${DUP}  doc size: ~${TARGET_BYTES} bytes`);
-console.log(`ready: ${finished.filter((d) => d.status === "ready").length}  failed: ${finished.filter((d) => d.status === "failed").length}  timed out: ${docs.length - finished.length}`);
+console.log(`ready: ${ready}  failed: ${failed}  timed out: ${timedOut}`);
 console.log(`upload phase: ${((uploadedAt - start) / 1000).toFixed(2)} s`);
-console.log(`total (upload -> all ready): ${totalSec.toFixed(2)} s`);
-console.log(`throughput: ${(finished.length / totalSec).toFixed(2)} docs/s`);
-console.log(`latency upload->ready  p50: ${pct(lat, 50)} ms   p95: ${pct(lat, 95)} ms   max: ${Math.max(...lat)} ms`);
+console.log(`client-observed total: ${clientSec.toFixed(2)} s  (upper bound, includes <= 1 s poll lag)`);
 console.log(`\norgId: ${orgId}`);
-console.log("Dedup numbers: run this from the repo root:");
-console.log(`docker compose exec postgres psql -U postgres -d knowledge -c "SELECT count(*) AS jobs, sum(chunks_total) AS chunks, sum(chunks_reused) AS reused, round(100.0*sum(chunks_reused)/nullif(sum(chunks_total),0),1) AS reused_pct FROM ingestion_jobs WHERE org_id='${orgId}';"`);
+console.log("\nGround truth from DB timestamps. Run BEFORE the next Clean, from the repo root:");
+console.log(`docker compose exec postgres psql -U postgres -d knowledge -c "SELECT count(*) AS jobs, round(extract(epoch FROM (max(updated_at) - min(created_at)))::numeric,1) AS drain_s, round(${N}/nullif(extract(epoch FROM (max(updated_at) - min(created_at))),0)::numeric,2) AS docs_per_s, sum(chunks_total) AS chunks, sum(chunks_reused) AS reused, round(100.0*sum(chunks_reused)/nullif(sum(chunks_total),0),1) AS reused_pct FROM ingestion_jobs WHERE org_id='${orgId}';"`);

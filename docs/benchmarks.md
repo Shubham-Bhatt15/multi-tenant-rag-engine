@@ -44,3 +44,23 @@ docker compose up -d
 cd server && npm run dev        # with raised RATE_LIMIT_* in .env
 cd ../eval && npm i && node bench-phase1.mjs
 ```
+
+## Ingestion pipeline
+
+Setup: 50 synthetic text docs (~5 KB, 8 chunks each), local MiniLM embedder,
+1 worker process, Windows laptop, Docker Postgres + Redis, clean DB (~1k chunks).
+Dedup and C=4 rows use DB timestamps (max(updated_at) - min(created_at));
+the C=1 and C=2 rows are client-observed (+/-1 s).
+
+| Scenario | Concurrency | Drain time | Docs/s | Chunks reused |
+|---|---|---|---|---|
+| All unique | 1 | ~15 s | ~3.3 | 0% |
+| All unique | 2 | ~11.5 s | ~4.3 | 0% |
+| All unique | 4 | ~15 s | ~3.3 | 0% |
+| 50% near-duplicates | 2 | 6.8 s | 7.37 | 45.5% |
+
+- Dedup skipped 45.5% of embedding calls and cut drain time by ~41% (11.5 s to 6.8 s).
+- Concurrency 2 (the default) was fastest. 1 to 2 gave a modest gain; 4 was
+  slower than 2 (likely CPU contention, not profiled). No failed jobs at any setting.
+- Single runs per setting; run-to-run noise is about +/-10%.
+- An earlier client-side poller inflated times to 35-60 s; see problems-i-hit.md.

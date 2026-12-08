@@ -3,3 +3,4 @@ dist
 .env
 server/storage
 server/storage-test
+web/dist

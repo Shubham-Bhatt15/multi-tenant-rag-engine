@@ -8,7 +8,7 @@ export type EmbedFn = (texts : string[]) => Promise<number[][]>;
 function fakeVector(text: string): number[]{
     const v: number[] = [];
     for(let block =0;v.length < EMBED_DIM;block++){
-        for(const byte of createHash("sha256").update(`${block}:{text}`).digest()){
+        for(const byte of createHash("sha256").update(`${block}:${text}`).digest()){
             if(v.length<EMBED_DIM) v.push(byte/ 127.5-1);
         }
     }

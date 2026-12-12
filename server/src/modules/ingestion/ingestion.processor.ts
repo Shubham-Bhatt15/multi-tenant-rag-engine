@@ -4,6 +4,7 @@ import { UnrecoverableError } from "bullmq";
 import { withTenant } from "../../db/withTenant.js";
 import type { IngestionJobData } from "../../queue/ingestion.queue.js";
 import { auditLog } from "../audit/audit.service.js";
+import { invalidateOrgSearch } from "../search/search.cache.js";
 import { chunkText } from "./chunker.js";
 import { EMBED_DIM, embedBatch, embeddingModelName, toPgVector, type EmbedFn } from "./embedder.js";
 
@@ -110,6 +111,9 @@ export async function processIngestion(
       resourceType: "document", resourceId: documentId, metadata: { ...stats, model },
     });
   });
+
+  // 6. Only after COMMIT: make this org's cached searches unreachable. Never throws.
+  await invalidateOrgSearch(orgId);
 
   return stats;
 }

@@ -17,6 +17,7 @@ type Hit = {
   vec_rank: number | null;
   fts_rank: number | null;
   rrf: number;
+  rerank_score: number;
 };
 
 let A: Org;
@@ -127,5 +128,14 @@ describe("GET /search", () => {
   it("another org gets nothing", async () => {
     const r = await search(B.adminToken).expect(200);
     expect(r.body.hits).toEqual([]);
+  });
+
+  it("returns results in rerank score order", async () => {
+    const r = await search(A.adminToken, "zebrafish admin").expect(200);
+    const scores = (r.body.hits as Hit[]).map((h) => h.rerank_score);
+
+    expect(scores.length).toBe(6);
+    expect(scores.every((s) => typeof s === "number")).toBe(true);
+    expect(scores).toEqual([...scores].sort((a, b) => b - a));
   });
 });

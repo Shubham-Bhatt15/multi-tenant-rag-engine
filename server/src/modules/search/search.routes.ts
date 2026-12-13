@@ -5,6 +5,10 @@ import { env } from "../../config/env.js";
 import { searchQuerySchema } from "./search.schemas.js";
 import { searchChunks } from "./search.service.js";
 import { lookupSearch, storeSearch } from "./search.cache.js";
+import { rerank } from "./reranker.js";
+
+// Rerank at least this many candidates, so there is something to reorder.
+const SHORTLIST = 20;
 
 const searchLimiter = rateLimit({ name: "search", limit: env.RATE_LIMIT_API_MAX, windowSec: 60 });
 
@@ -20,8 +24,18 @@ searchRouter.get("/", async (req, res, next) => {
       res.json({ hits: cached.hits });
       return;
     }
-    const hits = await searchChunks(req.user!, q, limit);
-    if (cached.key) await storeSearch(cached.key, hits);
+    const shortlist = await searchChunks(req.user!, q, Math.max(limit, SHORTLIST));
+    let hits = shortlist.slice(0, limit);
+    let reranked = false;
+    try {
+      hits = await rerank(q, shortlist, limit)
+      reranked = true;
+    } catch (err) {
+      // Fail open: serve the hybrid order if the model is unavailable.
+      console.error("rerank failed, using hybrid order:", err);
+    }
+    // Do not cache the degraded order.
+    if (reranked && cached.key) await storeSearch(cached.key, hits);
     res.setHeader("X-Cache", "MISS");
     res.json({ hits });
   } catch (e) { next(e); }

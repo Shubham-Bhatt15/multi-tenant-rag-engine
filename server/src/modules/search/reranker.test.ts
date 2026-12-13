@@ -19,4 +19,6 @@ describe("rerank", () => {
   it("rejects a wrong number of scores", async () => {
     await expect(rerank("q", hits, 2, async () => [1])).rejects.toThrow(/wrong number/);
   });
+  
+  
 });

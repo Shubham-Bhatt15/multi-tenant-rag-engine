@@ -11,6 +11,8 @@ const schema = z.object({
   CORS_ORIGIN: z.string().default("http://localhost:5173"),
   EMBEDDER: z.enum(["local", "fake"]).default("local"),
   EMBED_MODEL: z.string().default("Xenova/all-MiniLM-L6-v2"),
+  RERANKER: z.enum(["local", "fake"]).default("local"),
+  RERANK_MODEL: z.string().default("Xenova/ms-marco-MiniLM-L-6-v2"),
   INGEST_QUEUE: z.string().default("ingestion"),
   INGEST_CONCURRENCY: z.coerce.number().int().min(1).default(2),
   INGEST_ATTEMPTS: z.coerce.number().int().min(1).default(4),

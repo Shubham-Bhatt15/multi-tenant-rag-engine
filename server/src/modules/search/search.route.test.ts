@@ -113,10 +113,11 @@ describe("GET /search", () => {
     expect(roles.every((role) => role === "viewer")).toBe(true);
   });
 
-  it("admin sees both roles", async () => {
+   it("admin sees both roles", async () => {
     const r = await search(A.adminToken).expect(200);
     const hits = r.body.hits as Hit[];
 
+    expect(r.body.answerable).toBe(true);
     expect(hits.length).toBe(6);
     expect(hits.every((h) => h.fts_rank !== null)).toBe(true);
 
@@ -125,11 +126,12 @@ describe("GET /search", () => {
     expect(roles.filter((role) => role === "admin").length).toBe(3);
   });
 
-  it("another org gets nothing", async () => {
+   it("another org gets nothing", async () => {
     const r = await search(B.adminToken).expect(200);
     expect(r.body.hits).toEqual([]);
+    expect(r.body.answerable).toBe(false);
   });
-
+  
   it("returns results in rerank score order", async () => {
     const r = await search(A.adminToken, "zebrafish admin").expect(200);
     const scores = (r.body.hits as Hit[]).map((h) => h.rerank_score);

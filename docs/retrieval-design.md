@@ -77,3 +77,15 @@ partitioning, and exact search for small tenants. These were not benchmarked.
   was 40. The cause has not been investigated.
 - Retrieval does not filter by embedding_model.
 - The seed data uses random vectors, so it tests filtering, not recall.
+## Reranking, confidence cut-off and chat
+
+- A cross-encoder rescores a shortlist of at least 20 hybrid results. If it fails, /search returns the hybrid order and does not cache it.
+- Chunks scoring below -6 are dropped. This value is provisional.
+- POST /chat retrieves as the caller, sends only permitted chunks to the model, and streams the answer (SSE) with numbered sources. With no sources, the model is not called.
+
+### Known gaps
+- The reranker fail-open path and the cut-off inside the routes have no direct tests.
+- /chat has no fallback if the reranker fails; the request returns an error.
+- A client disconnect stops forwarding but does not immediately abort the model call.
+- Citations are requested in the prompt; they are not verified against the sources.
+- Answer quality has not been evaluated.

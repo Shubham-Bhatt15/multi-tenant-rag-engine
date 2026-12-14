@@ -106,3 +106,13 @@ Permission-aware hybrid search, Redis cache, cross-encoder reranking and streami
 Manual check with real models: asked about an admin-only salary document, the viewer got a refusal with no sources; the admin got a cited answer.
 
 Chat needs GEMINI_API_KEY in server/.env. Use made-up data only on the free tier.
+
+## Phase 4: agent with approvals
+
+POST /agent asks Gemini to propose one tool call. The server checks the tool name, the caller's role and the arguments before doing anything. Deletes are saved as PENDING_APPROVAL; an admin lists them (GET /actions) and approves or rejects them. A row lock is used so an action is reviewed only once.
+
+### Known gaps
+- An admin can approve their own request.
+- One tool call per message; no multi-step planning.
+- Real Gemini tool choice was checked by hand only.
+- The pending list is limited to 50, with no pagination.

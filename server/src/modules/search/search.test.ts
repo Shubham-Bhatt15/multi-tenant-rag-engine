@@ -49,7 +49,9 @@ describe("vector leg under a permission filter", () => {
     "quokka",
     50
   );
-  expect(hits.filter((h) => h.vec_rank !== null).length).toBe(50);
+  // Full-text can take up to 5 of the 50 places (one "quokka" chunk per viewer document).
+  expect(hits.length).toBe(50);
+  expect(hits.filter((h) => h.vec_rank !== null).length).toBeGreaterThanOrEqual(45);
 });
   
 });

@@ -167,3 +167,11 @@ Benchmarked 429s: the first run measured 33k error responses, because tsx watch 
 Module resolution: a script in eval/ couldn't import a package installed in server/, so eval/ got its own package.json.
 
 Swallowed errors show up as timeouts. Read stderr before the assertion. A missing quote and a missing return in a handler caused the failures, and the type system can't see SQL strings
+
+BullMQ silently ignores a duplicate jobId, so a retry did nothing until requeueDocument removed the old job first.
+The Day 7 DLQ guard dropped second failures, fixed with AND retried_at IS NULL.
+documents.last_error doesn't exist; the column is error. SQL strings are invisible to TypeScript, so check \d first.
+The fake embedder had {text} instead of ${text}. Your embedder test failed without the $ and passed with it.
+The client-side poller measured 35-60 s; DB timestamps showed about 11.5 s.
+The retry endpoint needs both the FOR UPDATE lock and the retried_at check. Ten concurrent requests plus a 150 ms sleep gave ten 202s without them.
+The Day 7 failure tests stayed green with a broken column, so they were weak for the non-final branch.

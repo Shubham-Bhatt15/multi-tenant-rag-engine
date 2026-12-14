@@ -7,6 +7,8 @@ export default defineConfig(({ mode }) => ({
       RATE_LIMIT_AUTH_MAX: "100000",
       RATE_LIMIT_API_MAX: "100000",
       EMBEDDER: "fake",
+      RERANKER: "fake",
+      LLM_PROVIDER: "fake",
       INGEST_QUEUE: "ingestion-test",
       INGEST_BACKOFF_MS: "50",
     },

@@ -95,3 +95,21 @@ Holdout (8 answerable, 2 unanswerable, same author, written after seeing tuning 
 At -9 the holdout kept 8/8 and refused 1/2; -6 would have kept 8/8 and refused 2/2. The value was not changed afterwards. The set is too small for firm conclusions.
 
 This supersedes earlier mentions of a -6 cut-off.
+
+## Search load and cache benchmark
+
+One Windows laptop, local models, server started with `tsx watch`. Worker startup line: `[ingest] worker started on queue "ingestion" (concurrency 2)`. Each run uploads 30 short documents to a new org; 100 requests per phase. A miss uses a unique query; a hit repeats 10 queries (best case).
+
+Median latency (p50) and requests per second, three runs with the local reranker:
+
+| Concurrency | Phase | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|---|
+| 1 | miss | 454 ms, 2/s | 2078 ms, 1/s | 379 ms, 3/s |
+| 10 | miss | 2227 ms, 4/s | 2268 ms, 4/s | 1586 ms, 6/s |
+| 25 | miss | 5165 ms, 5/s | 6063 ms, 4/s | 5654 ms, 4/s |
+| 1 | hit | 3 ms, 310/s | 5 ms, 146/s | 5 ms, 213/s |
+| 10 | hit | 12 ms, 764/s | 15 ms, 558/s | 13 ms, 470/s |
+| 25 | hit | 30 ms, 834/s | 29 ms, 845/s | 28 ms, 845/s |
+
+- Run 2's concurrency-1 miss latency is unexplained.
+- Diagnostic, one run with the fake reranker (not a product result): misses at concurrency 25 had p50 214 ms at 107/s, so the reranker is the main cost of an uncached search.

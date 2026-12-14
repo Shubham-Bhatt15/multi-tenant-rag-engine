@@ -78,3 +78,20 @@ the C=1 and C=2 rows are client-observed (+/-1 s).
 - Full-text search matched something for only 2 of 32 questions.
 - At the -6 cut-off the right chunk was kept for 24/32; 10/10 unanswerable questions were refused.
 - Small set: one question is about 3 points, and the 20-result shortlist is two thirds of the corpus.
+
+## Follow-up: any-word matching, cut-off and holdout
+
+Tuning set (32 answerable): matching any word lowered Recall@1 from 27/32 to 24/32 without reranking, so all-words matching stays.
+
+The cut-off was changed from -6 to -9, chosen on the tuning set (right chunk kept 24/32 -> 27/32, unanswerable refused 10/10 -> 9/10).
+
+Holdout (8 answerable, 2 unanswerable, same author, written after seeing tuning results), run once:
+
+| Method | Recall@1 | Recall@5 |
+|---|---|---|
+| Vector / Hybrid | 7/8 | 8/8 |
+| Hybrid + rerank | 8/8 | 8/8 |
+
+At -9 the holdout kept 8/8 and refused 1/2; -6 would have kept 8/8 and refused 2/2. The value was not changed afterwards. The set is too small for firm conclusions.
+
+This supersedes earlier mentions of a -6 cut-off.

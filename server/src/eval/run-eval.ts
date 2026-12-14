@@ -5,7 +5,12 @@ import { registerOrg } from "../modules/auth/auth.service.js";
 import { embedBatch, embeddingModelName, toPgVector } from "../modules/ingestion/embedder.js";
 import { searchChunks, vectorLeg, type Caller } from "../modules/search/search.service.js";
 import { rerank, MIN_SCORE } from "../modules/search/reranker.js";
-import { DOCS, ANSWERABLE, UNANSWERABLE } from "./dataset.js";
+import { DOCS, ANSWERABLE as TUNING_Q, UNANSWERABLE as TUNING_NONE } from "./dataset.js";
+import { HOLDOUT_ANSWERABLE, HOLDOUT_UNANSWERABLE } from "./holdout.js";
+
+const useHoldout = process.env.HOLDOUT === "1";
+const ANSWERABLE = useHoldout ? HOLDOUT_ANSWERABLE : TUNING_Q;
+const UNANSWERABLE = useHoldout ? HOLDOUT_UNANSWERABLE : TUNING_NONE;
 
 if (env.EMBEDDER !== "local" || env.RERANKER !== "local") {
   throw new Error("Evaluation needs EMBEDDER=local and RERANKER=local");
@@ -65,6 +70,10 @@ const methods: Record<string, (q: string) => Promise<string[]>> = {
   hybrid: async (q) => (await searchChunks(caller, q, 20)).slice(0, 5).map((h) => h.id),
   "hybrid+rerank": async (q) =>
     (await rerank(q, await searchChunks(caller, q, 20), 5)).map((h) => h.id),
+    "hybrid-any": async (q) =>
+    (await searchChunks(caller, q, 20, "any")).slice(0, 5).map((h) => h.id),
+  "hybrid-any+rerank": async (q) =>
+    (await rerank(q, await searchChunks(caller, q, 20, "any"), 5)).map((h) => h.id),
 };
 
 // Load both models before timing anything.

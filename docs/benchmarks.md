@@ -64,3 +64,17 @@ the C=1 and C=2 rows are client-observed (+/-1 s).
   slower than 2 (likely CPU contention, not profiled). No failed jobs at any setting.
 - Single runs per setting; run-to-run noise is about +/-10%.
 - An earlier client-side poller inflated times to 35-60 s; see problems-i-hit.md.
+## Retrieval evaluation (baseline)
+
+30 synthetic one-chunk documents, 32 answerable and 10 unanswerable questions written for this project. Local models on a laptop, sequential queries, second of two runs.
+
+| Method | Recall@1 | Recall@5 | MRR@5 | p50 ms | p95 ms |
+|---|---|---|---|---|---|
+| Vector | 0.844 | 0.969 | 0.898 | 14 | 58 |
+| Hybrid | 0.844 | 0.969 | 0.898 | 12 | 18 |
+| Hybrid + rerank | 0.875 | 0.938 | 0.901 | 278 | 387 |
+
+- Reranking showed no clear quality gain on this set and was much slower.
+- Full-text search matched something for only 2 of 32 questions.
+- At the -6 cut-off the right chunk was kept for 24/32; 10/10 unanswerable questions were refused.
+- Small set: one question is about 3 points, and the 20-result shortlist is two thirds of the corpus.

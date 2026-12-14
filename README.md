@@ -88,3 +88,14 @@ See [docs/problems-i-hit.md](docs/problems-i-hit.md) for the bugs, root causes, 
 - [ ] Phase 3: hybrid search (pgvector + FTS + RRF), reranker, SSE chat with citations
 - [ ] Phase 4: tool-calling agent with approval workflow
 - [ ] Phase 5: evaluation harness (Recall@5, MRR, faithfulness) and load benchmarks
+## Phase 3 demo: permission-aware search
+
+Five made-up documents, one of them admin-only (salary), searched with the local embedding and reranking models.
+
+| Caller | Question | answerable | Hits |
+|---|---|---|---|
+| Admin | What is the salary budget? | true | 1 |
+| Viewer | What is the salary budget? | false | 0 |
+| Viewer | How many vacation days do I get? | true | 1 |
+
+This is a manual check, not an accuracy benchmark. The confidence cut-off (-6) is provisional.

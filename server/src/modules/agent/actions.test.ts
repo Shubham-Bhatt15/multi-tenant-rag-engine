@@ -87,4 +87,20 @@ describe("approval workflow", () => {
     ]);
     expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
   });
+  
+    const tell = (token: string, message: string) =>
+    request(app).post("/agent").set(auth(token)).send({ message });
+
+    it("agent refuses a viewer's delete", async () => {
+        const doc = await seedDoc();
+        await tell(viewer, `delete ${doc}`).expect(403);
+        expect(await exists(doc)).toBe(true);
+    });
+
+    it("agent only queues an editor's delete", async () => {
+        const doc = await seedDoc();
+        const r = await tell(editor, `delete ${doc}`).expect(202);
+        expect(r.body.action.status).toBe("PENDING_APPROVAL");
+        expect(await exists(doc)).toBe(true);
+    });
 });

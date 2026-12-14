@@ -175,3 +175,5 @@ The fake embedder had {text} instead of ${text}. Your embedder test failed witho
 The client-side poller measured 35-60 s; DB timestamps showed about 11.5 s.
 The retry endpoint needs both the FOR UPDATE lock and the retried_at check. Ten concurrent requests plus a 150 ms sleep gave ten 202s without them.
 The Day 7 failure tests stayed green with a broken column, so they were weak for the non-final branch.
+
+A hybrid search test expected 50 vector-ranked hits and started getting 45. Five results came only from full-text search. I fixed the assertion. Why it passed earlier is not confirmed.

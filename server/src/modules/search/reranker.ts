@@ -65,6 +65,5 @@ export const MIN_SCORE = -6;
 
 // Expects hits sorted best-first, as rerank() returns them.
 export function applyConfidence<T extends { rerank_score: number }>(hits: T[], minScore = MIN_SCORE): T[] {
-  const best = hits[0];
-  return best && best.rerank_score >= minScore ? hits : [];
+    return hits.filter((h) => h.rerank_score >= minScore);
 }

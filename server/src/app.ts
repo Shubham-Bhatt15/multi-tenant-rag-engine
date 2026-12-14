@@ -14,6 +14,7 @@ import { auditRouter } from "./modules/audit/audit.routes.js";
 import { searchRouter } from "./modules/search/search.routes.js";
 import { ingestionRouter } from "./modules/ingestion/ingestion.routes.js";
 
+import { chatRouter } from "./modules/chat/chat.routes.js";
 
 export const app = express();
 app.use(helmet());
@@ -33,6 +34,7 @@ app.use("/documents", documentsRouter);
 
 app.use("/audit-logs", auditRouter);
 app.use("/search", searchRouter);
+app.use("/chat", chatRouter);
 
 app.use(ingestionRouter);
 

@@ -13,7 +13,7 @@ export async function* parseSse(chunks: AsyncIterable<string>): AsyncGenerator<s
       if (!line.startsWith("data:")) continue;
       const data = JSON.parse(line.slice(5).trim());
       for (const part of data.candidates?.[0]?.content?.parts ?? []) {
-        if (typeof part.text === "string" && !part.thought) yield part.text;
+            if (typeof part.text === "string" && part.text && !part.thought) yield part.text;
       }
     }
   }

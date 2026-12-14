@@ -73,3 +73,16 @@ export async function reviewAction(
   }
   return outcome;
 }
+
+export async function listPending(user: AuthUser) {
+  return withTenant(user.orgId, async (c) => {
+    const { rows } = await c.query(
+      `SELECT id, requested_by, action_type, payload, created_at
+        FROM workflow_actions
+        WHERE status = 'PENDING_APPROVAL'
+        ORDER BY created_at, id
+        LIMIT 50`
+    );
+    return rows;
+  });
+}

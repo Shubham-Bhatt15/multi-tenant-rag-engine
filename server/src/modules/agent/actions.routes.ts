@@ -4,13 +4,19 @@ import { authenticate } from "../../middleware/authenticate.js";
 import { requireRole } from "../../middleware/requireRole.js";
 import { forbidden } from "../../lib/errors.js";
 import { checkToolCall } from "./tools.js";
-import { requestDelete, reviewAction } from "./actions.service.js";
+import { requestDelete, reviewAction, listPending } from "./actions.service.js";
 
 const requestSchema = z.object({ tool: z.string(), args: z.unknown() });
 const reviewSchema = z.object({ decision: z.enum(["approve", "reject"]) });
 
 export const actionsRouter = Router();
 actionsRouter.use(authenticate);
+
+actionsRouter.get("/", requireRole("admin"), async (req, res, next) => {
+  try {
+    res.json({ actions: await listPending(req.user!) });
+  } catch (e) { next(e); }
+});
 
 actionsRouter.post("/", async (req, res, next) => {
   try {

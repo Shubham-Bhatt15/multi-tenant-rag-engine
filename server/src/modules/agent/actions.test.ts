@@ -103,4 +103,16 @@ describe("approval workflow", () => {
         expect(r.body.action.status).toBe("PENDING_APPROVAL");
         expect(await exists(doc)).toBe(true);
     });
+    it("shows pending actions to admins only, until reviewed", async () => {
+        const doc = await seedDoc();
+        const a = await ask(editor, doc).expect(202);
+        const list = () => request(app).get("/actions").set(auth(admin)).expect(200);
+        const ids = (r: { body: { actions: { id: string }[] } }) => r.body.actions.map((x) => x.id);
+
+        await request(app).get("/actions").set(auth(editor)).expect(403);
+        expect(ids(await list())).toContain(a.body.id);
+
+        await review(admin, a.body.id, "reject").expect(200);
+        expect(ids(await list())).not.toContain(a.body.id);
+    });
 });

@@ -1,118 +1,84 @@
-# Multi-Tenant Permission-Aware Knowledge & Workflow Engine
+﻿# Multi-Tenant Permission-Aware Knowledge & Workflow Engine
 
-A backend for multi-tenant document management with role-based access control, database-enforced tenant isolation, and reliability primitives (idempotency, rate limiting, audit logging). It is the foundation for an async ingestion pipeline and permission-filtered hybrid RAG.
-
-**Status:** Phase 1 complete (38 automated tests passing). Phases 2 to 5 are in progress.
+A backend where each organisation uploads documents, users search and chat over only what their role allows, and an agent can request actions that need admin approval.
 
 ## Stack
-
-Node.js, TypeScript, Express, PostgreSQL 16 (pgvector), Redis, Zod, Vitest, Docker Compose.
-
-## Quick start
-
-```bash
-docker compose up -d
-cd server
-cp .env.example .env
-npm install
-npm run migrate up
-npm run dev
-npm test
-```
-
-Postgres is exposed on port **5433** to avoid clashing with a local install.
+Node.js, TypeScript, Express, PostgreSQL 16 + pgvector, Redis, BullMQ, Zod, Vitest, Docker Compose. Local embedding (all-MiniLM-L6-v2) and reranking (ms-marco-MiniLM-L-6-v2) models, Gemini for chat and tool proposals.
 
 ## Architecture
-
 ```
-Client
-  -> rateLimit        (Redis fixed window, 429 + Retry-After)
-  -> authenticate     (JWT -> user id, org id, role)
-  -> requireRole      (viewer < editor < admin)
-  -> multer           (upload parsing, size and type limits)
-  -> idempotency      (Postgres claim, replay / 422 / 409)
-  -> handler
-  -> withTenant       (BEGIN + set_config('app.org_id', ..., true))
-  -> PostgreSQL       (Row-Level Security on every tenant table)
+Upload -> API -> BullMQ -> worker: chunk, dedup (SHA-256), embed -> PostgreSQL
+
+Search -> auth -> Redis cache -> vector + full-text (role filtered) -> RRF -> reranker -> cut-off
+Chat   -> same retrieval (uncached) -> only permitted chunks go to the model -> SSE stream
+Agent  -> model proposes a tool -> server checks role and arguments -> approval queue
 ```
 
-## Tenant isolation (defense in depth)
-
-1. `org_id` always comes from the verified JWT, never from the request body.
-2. Every service query has an explicit `WHERE org_id = ...`.
-3. PostgreSQL Row-Level Security enforces `org_id = current_setting('app.org_id')` on every tenant table. The app connects as a non-superuser role (superusers bypass RLS) and policies use `FORCE ROW LEVEL SECURITY`.
-4. The tenant setting is transaction-local (`set_config(..., true)`), so pooled connections cannot leak one tenant's context to another request. Policies treat an empty value as NULL, so they fail closed.
-5. A composite foreign key `(document_id, org_id)` makes cross-tenant parent/child rows impossible.
-
-Tests prove each layer. With RLS deliberately disabled, the database-level tests fail while the API-level tests still pass, which shows each layer catching what the other would miss.
-
-## RBAC
-
-The role enum is ordered `viewer < editor < admin`, so SQL can filter with `min_role <= user_role`. Documents a user may not see return `404`, not `403`, so their existence is not leaked. Users cannot create documents above their own role.
+## Security
+- The organisation and role come from the verified token, never the request.
+- PostgreSQL Row-Level Security isolates organisations. The app connects as a non-superuser.
+- A `min_role` filter in the retrieval SQL limits access inside an organisation, so forbidden chunks never reach the model.
+- Cache keys include organisation and role.
+- Deletes requested through the agent or /actions wait for admin approval.
+- The audit log is append-only.
 
 ## Reliability
+Background ingestion with retries, dead-letter queue and admin retry; idempotency keys; rate limiting that fails open; search falls back to hybrid order if the reranker fails.
 
-- **Idempotency keys:** same key and body replays the stored response (`Idempotent-Replay: true`); same key with a different body returns `422`; a concurrent duplicate returns `409`. The claim is a single atomic `INSERT ... ON CONFLICT DO NOTHING`, and the response is saved before it is sent. Failed requests release their key.
-- **Rate limiting:** Redis fixed window with atomic `INCR`, per-user on the API and per-IP on `/auth`. Fails open if Redis is unavailable.
-- **Audit log:** append-only, enforced by revoked privileges plus triggers, and written in the same transaction as the change it records. Admins read it through `GET /audit-logs` with keyset pagination.
+## Quick start
+```bash
+docker compose up -d        # from the repo root
+cd server
+cp .env.example .env        # add GEMINI_API_KEY for chat and agent
+npm install
+npm run migrate up
+npm run dev                 # terminal 1
+npm run worker              # terminal 2
+# one-time seed for the scale tests (PowerShell, from the repo root)
+cd ..
+Get-Content eval\seed-retrieval.sql -Raw | docker compose exec -T postgres psql -U postgres -d knowledge -v ON_ERROR_STOP=1
+docker compose exec -T postgres psql -U postgres -d knowledge -c "ANALYZE document_chunks"
+cd server
+npx vitest run              # stop the worker first
+```
+Postgres is on port 5433. Only text and Markdown files are ingested.
 
-## API (Phase 1)
+## Main endpoints
+| Method | Path | Who |
+|---|---|---|
+| POST | /auth/register-org, /auth/login | public |
+| POST | /users | admin |
+| POST | /documents | editor+ |
+| GET | /documents, /search?q= | any signed-in user, role filtered |
+| POST | /chat, /agent | any signed-in user |
+| POST | /actions | editor+ |
+| GET | /actions | admin |
+| POST | /actions/:id/review | admin |
+| GET | /audit-logs | admin |
 
-| Method | Path | Role | Notes |
+## Results
+Small synthetic set (30 one-chunk documents, 32 answerable questions):
+
+| Method | Recall@1 | Recall@5 | p50 |
 |---|---|---|---|
-| POST | `/auth/register-org` | public | creates an org and its first admin |
-| POST | `/auth/login` | public | returns a JWT |
-| POST | `/users` | admin | invite an editor or viewer |
-| POST | `/documents` | editor+ | multipart upload, optional `Idempotency-Key` |
-| GET | `/documents`, `/documents/:id` | viewer+ | filtered by `min_role` |
-| GET | `/audit-logs` | admin | `limit`, `before`, `action` |
+| Vector | 0.844 | 0.969 | 9-14 ms |
+| Hybrid | 0.844 | 0.969 | 9-12 ms |
+| Hybrid + rerank | 0.875 | 0.938 | 233-278 ms |
 
-## Benchmarks (Phase 1 baseline)
+- Reranking showed no clear quality gain here and is much slower.
+- Under load, cached searches had a median of about 30 ms at 25 concurrent requests. Uncached searches levelled off at about 4-6 requests per second, mainly due to the reranker.
+- Filtered vector search: in a 95% admin-only test org, a viewer got 19 of 50 results until iterative index scans were enabled.
 
-20 connections, 15 s each, API and databases on one machine. Details in [docs/benchmarks.md](docs/benchmarks.md).
+Method, caveats and ingestion benchmarks: [docs/benchmarks.md](docs/benchmarks.md).
 
-| Endpoint | req/s | p50 | p99 |
-|---|---|---|---|
-| GET /health | 14,126 | 1 ms | 4 ms |
-| GET /documents | 710 | 25 ms | 70 ms |
-| GET /audit-logs | 719 | 24 ms | 73 ms |
+## Known limitations
+- Answer faithfulness and citation accuracy are not evaluated.
+- The confidence cut-off (-9) comes from a very small set.
+- /chat has no fallback if the reranker fails.
+- Retrieval does not filter by embedding model.
+- An admin can approve their own request; the agent makes one tool call per message.
 
-## Design decisions and problems
+## Notes
+- [Retrieval design](docs/retrieval-design.md)
+- [Problems I hit](docs/problems-i-hit.md)
 
-See [docs/problems-i-hit.md](docs/problems-i-hit.md) for the bugs, root causes, and lessons from building this.
-
-## Roadmap
-
-- [x] Phase 1: schema, auth, RBAC, RLS, idempotency, rate limiting, audit log
-- [ ] Phase 2: BullMQ ingestion, chunk-level SHA-256 dedup, retries, dead-letter queue
-- [ ] Phase 3: hybrid search (pgvector + FTS + RRF), reranker, SSE chat with citations
-- [ ] Phase 4: tool-calling agent with approval workflow
-- [ ] Phase 5: evaluation harness (Recall@5, MRR, faithfulness) and load benchmarks
-## Phase 3 demo: permission-aware search
-
-Five made-up documents, one of them admin-only (salary), searched with the local embedding and reranking models.
-
-| Caller | Question | answerable | Hits |
-|---|---|---|---|
-| Admin | What is the salary budget? | true | 1 |
-| Viewer | What is the salary budget? | false | 0 |
-| Viewer | How many vacation days do I get? | true | 1 |
-
-This is a manual check, not an accuracy benchmark. The confidence cut-off (-6) is provisional.
-
-## Phase 3: retrieval and chat
-Permission-aware hybrid search, Redis cache, cross-encoder reranking and streaming chat with citations. Design notes: docs/retrieval-design.md
-
-Manual check with real models: asked about an admin-only salary document, the viewer got a refusal with no sources; the admin got a cited answer.
-
-Chat needs GEMINI_API_KEY in server/.env. Use made-up data only on the free tier.
-
-## Phase 4: agent with approvals
-
-POST /agent asks Gemini to propose one tool call. The server checks the tool name, the caller's role and the arguments before doing anything. Deletes are saved as PENDING_APPROVAL; an admin lists them (GET /actions) and approves or rejects them. A row lock is used so an action is reviewed only once.
-
-### Known gaps
-- An admin can approve their own request.
-- One tool call per message; no multi-step planning.
-- Real Gemini tool choice was checked by hand only.
-- The pending list is limited to 50, with no pagination.

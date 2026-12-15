@@ -38,7 +38,15 @@ export async function vectorLeg(
   return r.rows;
 }
 
-export async function searchChunks(caller: Caller, q: string, limit: number): Promise<SearchHit[]> {
+// "all": every important word must match. "any": one is enough.
+const TSQUERY = {
+  all: "websearch_to_tsquery('english', $3)",
+  any: "CAST(replace(plainto_tsquery('english', $3)::text, '&', '|') AS tsquery)",
+} as const;
+
+export async function searchChunks(
+  caller: Caller, q: string, limit: number, ftsMode: keyof typeof TSQUERY = "all"
+): Promise<SearchHit[]> {
   const [vec] = await embedBatch([q]);
   const embedding = toPgVector(vec!);
   return withTenant(caller.orgId, async (c) => {
@@ -52,10 +60,10 @@ export async function searchChunks(caller: Caller, q: string, limit: number): Pr
                   ORDER BY embedding <=> $1::vector
                   LIMIT $4) s
        ),
-       fts AS (
+      fts AS (
          SELECT id, row_number() OVER (ORDER BY score DESC) AS rnk
            FROM (SELECT c.id, ts_rank_cd(c.tsv, tq) AS score
-                   FROM document_chunks c, websearch_to_tsquery('english', $3) tq
+                   FROM document_chunks c, ${TSQUERY[ftsMode]} AS tq
                   WHERE c.tsv @@ tq AND c.min_role <= $2::user_role
                   ORDER BY score DESC
                   LIMIT $4) s

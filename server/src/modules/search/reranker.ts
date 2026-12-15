@@ -61,7 +61,7 @@ export async function rerank<T extends{ content: string}>(
         .slice(0,topK);
 }
 // Provisional cut-off for the local model's raw scores; tune with the Phase 5 eval set.
-export const MIN_SCORE = -6;
+export const MIN_SCORE = -9;
 
 // Expects hits sorted best-first, as rerank() returns them.
 export function applyConfidence<T extends { rerank_score: number }>(hits: T[], minScore = MIN_SCORE): T[] {

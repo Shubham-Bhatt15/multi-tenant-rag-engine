@@ -64,3 +64,52 @@ the C=1 and C=2 rows are client-observed (+/-1 s).
   slower than 2 (likely CPU contention, not profiled). No failed jobs at any setting.
 - Single runs per setting; run-to-run noise is about +/-10%.
 - An earlier client-side poller inflated times to 35-60 s; see problems-i-hit.md.
+## Retrieval evaluation (baseline)
+
+30 synthetic one-chunk documents, 32 answerable and 10 unanswerable questions written for this project. Local models on a laptop, sequential queries, second of two runs.
+
+| Method | Recall@1 | Recall@5 | MRR@5 | p50 ms | p95 ms |
+|---|---|---|---|---|---|
+| Vector | 0.844 | 0.969 | 0.898 | 14 | 58 |
+| Hybrid | 0.844 | 0.969 | 0.898 | 12 | 18 |
+| Hybrid + rerank | 0.875 | 0.938 | 0.901 | 278 | 387 |
+
+- Reranking showed no clear quality gain on this set and was much slower.
+- Full-text search matched something for only 2 of 32 questions.
+- At the -6 cut-off the right chunk was kept for 24/32; 10/10 unanswerable questions were refused.
+- Small set: one question is about 3 points, and the 20-result shortlist is two thirds of the corpus.
+
+## Follow-up: any-word matching, cut-off and holdout
+
+Tuning set (32 answerable): matching any word lowered Recall@1 from 27/32 to 24/32 without reranking, so all-words matching stays.
+
+The cut-off was changed from -6 to -9, chosen on the tuning set (right chunk kept 24/32 -> 27/32, unanswerable refused 10/10 -> 9/10).
+
+Holdout (8 answerable, 2 unanswerable, same author, written after seeing tuning results), run once:
+
+| Method | Recall@1 | Recall@5 |
+|---|---|---|
+| Vector / Hybrid | 7/8 | 8/8 |
+| Hybrid + rerank | 8/8 | 8/8 |
+
+At -9 the holdout kept 8/8 and refused 1/2; -6 would have kept 8/8 and refused 2/2. The value was not changed afterwards. The set is too small for firm conclusions.
+
+This supersedes earlier mentions of a -6 cut-off.
+
+## Search load and cache benchmark
+
+One Windows laptop, local models, server started with `tsx watch`. Worker startup line: `[ingest] worker started on queue "ingestion" (concurrency 2)`. Each run uploads 30 short documents to a new org; 100 requests per phase. A miss uses a unique query; a hit repeats 10 queries (best case).
+
+Median latency (p50) and requests per second, three runs with the local reranker:
+
+| Concurrency | Phase | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|---|
+| 1 | miss | 454 ms, 2/s | 2078 ms, 1/s | 379 ms, 3/s |
+| 10 | miss | 2227 ms, 4/s | 2268 ms, 4/s | 1586 ms, 6/s |
+| 25 | miss | 5165 ms, 5/s | 6063 ms, 4/s | 5654 ms, 4/s |
+| 1 | hit | 3 ms, 310/s | 5 ms, 146/s | 5 ms, 213/s |
+| 10 | hit | 12 ms, 764/s | 15 ms, 558/s | 13 ms, 470/s |
+| 25 | hit | 30 ms, 834/s | 29 ms, 845/s | 28 ms, 845/s |
+
+- Run 2's concurrency-1 miss latency is unexplained.
+- Diagnostic, one run with the fake reranker (not a product result): misses at concurrency 25 had p50 214 ms at 107/s, so the reranker is the main cost of an uncached search.
